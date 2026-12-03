@@ -1,23 +1,13 @@
 import { resolve } from 'node:path';
-import { readOptionalOwner } from '../../../../../server/identity/owner.ts';
-import {
-  imageFailure,
-  prepareImageDelivery,
-} from '../../../../../server/delivery/response.ts';
-import { parseImageRequest } from '../../../../../server/delivery/links.ts';
-import { getServerRuntime } from '../../../../../server/startup/server-start.ts';
-import { createRuntimeLogger } from '../../../../../server/runtime/logger.ts';
-import { createSecretCrypto } from '../../../../../server/runtime/crypto.ts';
+import { readOptionalOwner } from '../identity/owner.ts';
+import { imageFailure, prepareImageDelivery } from './response.ts';
+import { parseImageRequest } from './links.ts';
+import { getServerRuntime } from '../startup/server-start.ts';
+import { createRuntimeLogger } from '../runtime/logger.ts';
+import { createSecretCrypto } from '../runtime/crypto.ts';
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
-
-async function handle(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+async function handle(request: Request, id: string) {
   try {
-    const { id } = await context.params;
     const query = new URL(request.url).searchParams;
     const { selectedVersion, download } = parseImageRequest(id, query);
     if (

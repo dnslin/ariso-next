@@ -33,7 +33,7 @@ vi.mock('../../../src/server/identity/owner.ts', () => ({
 vi.mock('../../../src/server/runtime/logger.ts', () => ({
   createRuntimeLogger: () => ({ error: dependencies.error }),
 }));
-import { GET, HEAD } from '../../../src/app/i/[imageId]/route.ts';
+import { GET, HEAD } from '../../../src/server/delivery/http.ts';
 
 let fixture: Awaited<ReturnType<typeof createCountFixture>>;
 let collector: ReturnType<typeof createAccessCollector>;
@@ -89,7 +89,7 @@ beforeEach(async () => {
       });
       const response = await (incoming.method === 'HEAD' ? HEAD : GET)(
         request,
-        { params: Promise.resolve({ imageId: fixture.imageId }) },
+        fixture.imageId,
       );
       await beforeBody?.();
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));

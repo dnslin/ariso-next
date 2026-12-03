@@ -1,13 +1,6 @@
 import { Readable } from 'node:stream';
 import { create as contentDisposition } from 'content-disposition';
-import {
-  backupJobId,
-  backupResponse,
-  type BackupJobContext,
-} from '../../../../../server/backup/http.ts';
-
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
+import { backupJobId, backupResponse, type BackupJobContext } from './http.ts';
 
 function headers(file: { fileName: string; size: number }) {
   return {

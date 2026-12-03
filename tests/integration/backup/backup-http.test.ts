@@ -1,6 +1,10 @@
-import { Readable } from 'node:stream';
+import { once } from 'node:events';
+import { IncomingMessage, ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
+import { Duplex, Readable } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackupError } from '../../../src/server/backup/errors.ts';
+import { sendMediaResponse } from '../../../src/server/http/node-response.ts';
 
 const control = vi.hoisted(() => ({
   list: vi.fn(),
@@ -41,7 +45,7 @@ import { POST as cancel } from '../../../src/app/api/backups/[id]/cancel/route.t
 import {
   GET as download,
   HEAD as head,
-} from '../../../src/app/api/backups/[id]/file/route.ts';
+} from '../../../src/server/backup/file-http.ts';
 
 const id = 'd33430d6-6a78-4fe8-ae02-9d7cd7c5682a';
 const context = { params: Promise.resolve({ id }) };
@@ -345,6 +349,46 @@ it('an aborted HTTP request closes the download even before the response body is
     await vi.waitFor(() => expect(stream.destroyed).toBe(true));
   } finally {
     await Promise.allSettled([response.body!.cancel()]);
+  }
+});
+it('sends matching backup HEAD and GET lengths over native HTTP without chunk framing', async () => {
+  for (const method of ['GET', 'HEAD'] as const) {
+    const chunks: Buffer[] = [];
+    const socket = new Duplex({
+      read() {},
+      write(chunk, _encoding, done) {
+        chunks.push(Buffer.from(chunk));
+        done();
+      },
+    });
+    const incoming = new IncomingMessage(socket as Socket);
+    incoming.httpVersion = '1.1';
+    incoming.httpVersionMajor = 1;
+    incoming.httpVersionMinor = 1;
+    incoming.method = method;
+    incoming.url = `/api/backups/${id}/file`;
+    incoming.headers = { cookie: 'owner=fixture', 'content-length': '999999' };
+    const outgoing = new ServerResponse(incoming);
+    outgoing.assignSocket(socket as Socket);
+    const finished = once(outgoing, 'finish');
+    try {
+      await sendMediaResponse(incoming, outgoing, (request) =>
+        (method === 'HEAD' ? head : download)(request, context),
+      );
+      await finished;
+      const wire = Buffer.concat(chunks);
+      const boundary = wire.indexOf('\r\n\r\n');
+      const headers = wire.subarray(0, boundary).toString();
+      expect(headers).toMatch(/^HTTP\/1.1 200 /);
+      expect(headers).toContain('content-length: 9\r\n');
+      expect(headers).toContain('cache-control: no-store\r\n');
+      expect(headers).not.toMatch(/transfer-encoding/i);
+      expect(wire.subarray(boundary + 4)).toEqual(
+        method === 'GET' ? Buffer.from('encrypted') : Buffer.alloc(0),
+      );
+    } finally {
+      socket.destroy();
+    }
   }
 });
 it('keeps internal details in diagnostics and out of the HTTP response', async () => {
