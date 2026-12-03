@@ -218,7 +218,7 @@ function login(loginPassword = password) {
       headers: {
         origin,
         'content-type': 'application/json',
-        'x-forwarded-for': `198.51.100.${++requestIp}`,
+        'x-ariso-auth-ip': `198.51.100.${++requestIp}`,
       },
       body: JSON.stringify({ email, password: loginPassword }),
     }),

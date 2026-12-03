@@ -3,6 +3,7 @@ import { BlockList, isIP, SocketAddress } from 'node:net';
 
 const addressHeader = 'x-ariso-client-ip';
 const errorHeader = 'x-ariso-client-ip-error';
+const authAddressHeader = 'x-ariso-auth-ip';
 const reasons = {
   'not-configured':
     '尚未确认真实访客 IP。请配置 ARISO_TRUSTED_PROXIES 后再启用拦截。',
@@ -77,12 +78,15 @@ export function createClientIpResolver(value: string | undefined): Resolver {
 export function stampClientIp(request: IncomingMessage, resolve: Resolver) {
   delete request.headers[addressHeader];
   delete request.headers[errorHeader];
+  delete request.headers[authAddressHeader];
   const result = resolve(
     request.socket.remoteAddress,
     request.headers['x-forwarded-for'],
   );
   if (result.ip) request.headers[addressHeader] = result.ip;
   else if (result.reason) request.headers[errorHeader] = result.reason;
+  const authIp = result.ip ?? normalizeAddress(request.socket.remoteAddress);
+  if (authIp) request.headers[authAddressHeader] = authIp;
 }
 
 /** Only the controlled HTTP adapter writes this header; never read X-Forwarded-For here. */

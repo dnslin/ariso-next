@@ -74,7 +74,7 @@ function request(
       origin: requestOrigin,
       cookie,
       'content-type': 'application/json',
-      'x-forwarded-for': `192.0.2.${++requestIp}`,
+      'x-ariso-auth-ip': `192.0.2.${++requestIp}`,
     },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });

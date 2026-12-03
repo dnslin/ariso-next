@@ -2,6 +2,7 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  images: { unoptimized: true },
   agentRules: false,
   // Query validation must see the original URL before Next's object conversion.
   skipProxyUrlNormalize: true,

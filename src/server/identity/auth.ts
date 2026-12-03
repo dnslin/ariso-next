@@ -223,6 +223,7 @@ function createAuth(runtime: Runtime, origin: string) {
     ],
     rateLimit: { enabled: true, storage: 'memory' },
     advanced: {
+      ipAddress: { ipAddressHeaders: ['x-ariso-auth-ip'] },
       // 插件先读取全部 Key 再分页；SQLite LIMIT -1 避免默认 100 行截断。
       database: { defaultFindManyLimit: -1 },
       cookiePrefix: 'ariso',

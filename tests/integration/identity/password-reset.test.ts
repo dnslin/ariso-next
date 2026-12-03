@@ -67,7 +67,7 @@ function post(
       headers: {
         origin,
         'content-type': 'application/json',
-        'x-forwarded-for': `192.0.2.${++ip}`,
+        'x-ariso-auth-ip': `192.0.2.${++ip}`,
         ...headers,
       },
       body: JSON.stringify(body),

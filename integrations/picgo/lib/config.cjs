@@ -13,7 +13,7 @@ function config(ctx) {
       type: 'input',
       required: true,
       alias: 'Ariso 站点地址',
-      message: '站点根地址；使用此上传器上传的图片将公开',
+      message: '最终 HTTPS 站点根地址；使用此上传器上传的图片将公开',
       default: saved.siteUrl || '',
     },
     {
@@ -83,10 +83,11 @@ function readConfig(ctx) {
   try {
     site = new URL(text(value.siteUrl));
   } catch {
-    throw new Error('请填写有效的 Ariso 站点根地址');
+    throw new Error('请填写有效的 Ariso 最终 HTTPS 站点根地址');
   }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(site.hostname);
   if (
-    !['http:', 'https:'].includes(site.protocol) ||
+    (site.protocol !== 'https:' && !(local && site.protocol === 'http:')) ||
     site.pathname !== '/' ||
     site.search ||
     site.hash ||
@@ -94,7 +95,7 @@ function readConfig(ctx) {
     site.password
   )
     throw new Error(
-      'Ariso 站点须为 http/https 根地址，不含路径、查询参数或账号密码',
+      '请使用最终 HTTPS 站点根地址；HTTP 仅限 localhost、127.0.0.1 或 [::1]，不含路径、查询参数、片段或账号密码',
     );
   const token = text(value.token);
   if (!token || /\s/.test(token))

@@ -162,7 +162,7 @@ function login(loginPassword = password) {
       headers: {
         origin,
         'content-type': 'application/json',
-        'x-forwarded-for': `198.51.100.${++requestIp}`,
+        'x-ariso-auth-ip': `198.51.100.${++requestIp}`,
       },
       body: JSON.stringify({ email, password: loginPassword }),
     }),
@@ -245,6 +245,7 @@ it('a running standalone Web process rejects both old cookies after an explicit 
     PORT: String(port),
     DATA_DIR: directory,
     HOST: '127.0.0.1',
+    ARISO_TRUSTED_PROXIES: '127.0.0.1/32,::1/128',
   });
   const request = (path: string, init: RequestInit = {}) =>
     fetch(`${webOrigin}/api/auth/${path}`, {

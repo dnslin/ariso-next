@@ -62,7 +62,7 @@ const sensitiveQueryParameters = new Set([
 export function redactUrlCredentials(text: string): string {
   return text
     .replace(/(\/api\/auth\/reset-password\/)[^/\s?#"'<>]+/g, '$1[Redacted]')
-    .replace(/(\/s\/)[^/\s?#"'<>]+/g, '$1[Redacted]')
+    .replace(/(\/s\/(?:image\/)?)[^/\s?#"'<>]+/g, '$1[Redacted]')
     .replace(
       /([?&])([^\s?&#="'<>]+)=([^\s&#"'<>]*)/g,
       (match: string, separator: string, name: string) => {
