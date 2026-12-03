@@ -390,7 +390,13 @@ it('chunked 超限上传返回 413，保留当前素材并释放接收临时文�
   onTestFailed,
 }) => {
   let phase = '预置已有品牌图片';
-  onTestFailed(() => console.error('品牌分块上传验证失败阶段', phase));
+  const child = server!.child;
+  onTestFailed(() =>
+    console.error('品牌分块上传验证失败阶段', phase, {
+      exitCode: child.exitCode,
+      signal: child.signalCode,
+    }),
+  );
   const png = await readFile(join(fixtures, 'source.png'));
   const seeded = await upload('logo', form(png));
   expect(seeded.status).toBe(200);
@@ -430,6 +436,7 @@ it('chunked 超限上传返回 413，保留当前素材并释放接收临时文�
     duplex: 'half',
   } as RequestInit & { duplex: 'half' });
   expect(response.status).toBe(413);
+  expect(response.headers.get('connection')).toBe('close');
   expect(await response.json()).toMatchObject({ code: 'SITE_ASSET_TOO_LARGE' });
   phase = '复核旧图片与临时文件清理';
   expect(
