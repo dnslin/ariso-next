@@ -8,8 +8,9 @@ import { BRAND_MAX_BYTES } from './branding.ts';
 import { siteSettingsResponse } from './settings-http.ts';
 import { brandingUrl } from './urls.ts';
 
-export function writeBrandingResponse(request: Request, kind: string) {
-  return siteSettingsResponse(
+export async function writeBrandingResponse(request: Request, kind: string) {
+  let receiveFailed = false;
+  const response = await siteSettingsResponse(
     request,
     async () => {
       if (kind !== 'logo' && kind !== 'favicon')
@@ -33,6 +34,7 @@ export function writeBrandingResponse(request: Request, kind: string) {
               resources: mediaResources,
             });
           } catch (cause) {
+            receiveFailed = true;
             if (cause instanceof MultipartReceiveError && cause.status < 500) {
               const tooLarge = cause.code === 'UPLOAD_FILE_TOO_LARGE';
               throw Object.assign(
@@ -59,6 +61,9 @@ export function writeBrandingResponse(request: Request, kind: string) {
     },
     'site/branding-http.ts:writeBrandingResponse',
   );
+  // The next request needs a fresh connection if part of the upload body is unread.
+  if (receiveFailed) response.headers.set('Connection', 'close');
+  return response;
 }
 
 export async function readBrandingResponse(request: Request, key: string) {

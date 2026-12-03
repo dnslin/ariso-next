@@ -266,7 +266,7 @@ it('missing, foreign, expired and replayed state never exchange a provider code'
   const row = connection.db
     .select()
     .from(verification)
-    .where(eq(verification.identifier, expired.state))
+    .where(eq(verification.identifier, `auth-state:${expired.state}`))
     .get()!;
   connection.db
     .update(verification)

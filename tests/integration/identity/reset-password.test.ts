@@ -392,7 +392,7 @@ it('records that CLI cannot cancel a native reset already past token consumption
     secret,
     token: deliveries[0].token,
     newPassword,
-    pauseBeforeHash: true,
+    pauseAfterConsume: true,
   });
   processes.push(child);
   child.start();
@@ -416,7 +416,7 @@ it('records that CLI cannot cancel a native reset already past token consumption
       user: { id: ownerId },
     });
   } finally {
-    child.resumeHash();
+    child.resumeAfterConsume();
   }
   const completed = await child.result;
   expect(completed.status).toBe(200);
@@ -484,18 +484,17 @@ it.each(['consume', 'hash', 'password-write', 'session-revoke'] as const)(
         `injected ${fault === 'consume' ? 'reset token consumption' : fault === 'hash' ? 'password hash' : fault === 'password-write' ? 'reset password write' : 'reset session revoke'} failure`,
       );
       expect(connection.db.select().from(verification).all()).toHaveLength(
-        fault === 'consume' ? 1 : 0,
+        fault === 'consume' || fault === 'hash' ? 1 : 0,
       );
-      expect(credential().password).toBe(
-        fault === 'session-revoke' ? attemptedHash : originalHash,
-      );
+      expect(credential().password).toBe(originalHash);
       expect(connection.db.select().from(session).all()).toEqual(
-        originalSessions,
+        fault === 'password-write' ? [] : originalSessions,
       );
-      for (const cookie of cookies)
-        expect(await (await readSession(cookie)).json()).toMatchObject({
-          user: { id: ownerId },
-        });
+      for (const cookie of cookies) {
+        const current = await (await readSession(cookie)).json();
+        if (fault === 'password-write') expect(current).toBeNull();
+        else expect(current).toMatchObject({ user: { id: ownerId } });
+      }
       if (attemptedHash)
         expect(diagnostics.join('\n')).not.toContain(attemptedHash);
       for (const sensitive of [token, password, newPassword, deliveries[0].url])
@@ -505,15 +504,18 @@ it.each(['consume', 'hash', 'password-write', 'session-revoke'] as const)(
       if (fault !== 'hash')
         connection.db.$client.exec('DROP TRIGGER reject_reset');
     }
-    if (fault !== 'consume') {
-      const replay = await resetPassword(token);
-      expect(replay.status).toBe(400);
-      expect(await replay.json()).toMatchObject({ code: 'INVALID_TOKEN' });
+    expect((await login()).status).toBe(200);
+    expect((await login(newPassword)).status).toBe(401);
+    if (fault === 'consume' || fault === 'hash') {
+      const retried = await resetPassword(token);
+      expect(retried.status).toBe(200);
+      expect(await retried.json()).toEqual({ status: true });
+      expect(retried.headers.getSetCookie()).toEqual([]);
+      expect((await login(newPassword)).status).toBe(200);
     }
-    expect((await login()).status).toBe(fault === 'session-revoke' ? 401 : 200);
-    expect((await login(newPassword)).status).toBe(
-      fault === 'session-revoke' ? 200 : 401,
-    );
+    const replay = await resetPassword(token);
+    expect(replay.status).toBe(400);
+    expect(await replay.json()).toMatchObject({ code: 'INVALID_TOKEN' });
     expect((await requestReset()).status).toBe(200);
     const fresh = deliveries[1].token;
     expect(fresh).not.toBe(token);

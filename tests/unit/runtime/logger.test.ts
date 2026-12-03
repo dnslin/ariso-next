@@ -147,8 +147,9 @@ describe('runtime logger', () => {
   });
   it('隐藏消息插值、嵌套字符串、错误堆栈与 cause 的 URL 凭据', () => {
     const { logger, lines, records } = capture();
+    const shareUrl = '/s/image/image-media-marker/media?view=full';
     const cause = Object.assign(
-      new Error('ENOENT /reset?token=cause-private&view=full'),
+      new Error(`ENOENT /reset?token=cause-private&view=full ${shareUrl}`),
       { code: 'ENOENT', path: '/data/missing' },
     );
     const err = Object.assign(
@@ -161,9 +162,10 @@ describe('runtime logger', () => {
         urls: ['/reset?token=array-private&lang=zh'],
         details: { url: '/s3?X-Amz-Signature=nested-private&partNumber=1' },
       },
-      'GET /reset?%s=%s&view=full',
+      'GET /reset?%s=%s&view=full %s',
       'token',
       'message-private',
+      shareUrl,
     );
     const output = lines.join('');
     for (const secret of [
@@ -172,6 +174,7 @@ describe('runtime logger', () => {
       'array-private',
       'nested-private',
       'message-private',
+      'image-media-marker',
     ])
       expect(output).not.toContain(secret);
     expect(records()[0]).toMatchObject({
@@ -180,13 +183,16 @@ describe('runtime logger', () => {
         phase: 'read',
         cause: { code: 'ENOENT', path: '/data/missing' },
       },
-      msg: 'GET /reset?token=[Redacted]&view=full',
+      msg: 'GET /reset?token=[Redacted]&view=full /s/image/[Redacted]/media?view=full',
     });
     expect(records()[0].err.stack).toContain(
       '/callback?code=[Redacted]&state=ok',
     );
     expect(records()[0].err.cause.stack).toContain(
       'ENOENT /reset?token=[Redacted]&view=full',
+    );
+    expect(records()[0].err.cause.stack).toContain(
+      '/s/image/[Redacted]/media?view=full',
     );
     expect(err.message).toContain('error-private');
   });

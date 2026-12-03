@@ -72,6 +72,49 @@ test('uploads transformed bytes publicly and returns the server-selected fixed v
     'https://public.example/i/image-1?type=compressed',
   );
   assert.equal(f.ctx.output[0].imgUrl, f.ctx.output[0].url);
+  assert.equal(f.ctx.output[0].contentType, 'image/webp');
+});
+
+test('rejects remote HTTP configuration before sending a request', async () => {
+  for (const siteUrl of [
+    'http://images.example/',
+    'http://localhost.example/',
+    'http://192.0.2.1/',
+  ]) {
+    let count = 0;
+    const f = fixture(
+      async () => {
+        count++;
+        return { status: 201, data: ready() };
+      },
+      { siteUrl },
+    );
+    await assert.rejects(f.uploader.handle(f.ctx), /最终 HTTPS/);
+    assert.equal(count, 0);
+    assert.deepEqual(f.ctx.output, []);
+  }
+});
+
+test('accepts HTTPS and HTTP loopback site roots', async () => {
+  for (const siteUrl of [
+    'https://images.example/',
+    'http://localhost:3000/',
+    'http://127.0.0.1:3000/',
+    'http://[::1]:3000/',
+  ]) {
+    let count = 0;
+    const f = fixture(
+      async (options) => {
+        count++;
+        assert.equal(options.url, new URL('/api/upload', siteUrl).href);
+        return { status: 201, data: ready() };
+      },
+      { siteUrl },
+    );
+    await f.uploader.handle(f.ctx);
+    assert.equal(count, 1);
+    assert.equal(f.ctx.output.length, 1);
+  }
 });
 
 test('does not output a default URL when the image was saved but the selected version is unavailable', async () => {
@@ -224,13 +267,19 @@ test('rejects invalid configuration before sending a request and discloses publi
     { token: 'Bearer secret' },
     { siteUrl: 'https://example.com/subpath' },
     { siteUrl: 'https://user:secret@example.com/' },
+    { siteUrl: 'https://example.com/?query=value' },
+    { siteUrl: 'https://example.com/#fragment' },
+    { siteUrl: 'ftp://example.com/' },
     { linkVersion: 'missing' },
     { timeoutSeconds: '-1' },
   ]) {
+    let count = 0;
     const f = fixture(async () => {
-      assert.fail('invalid config sent a request');
+      count++;
+      return { status: 201, data: ready() };
     }, config);
     await assert.rejects(f.uploader.handle(f.ctx));
+    assert.equal(count, 0);
     assert.deepEqual(f.ctx.output, []);
   }
   const f = fixture(async () => {});

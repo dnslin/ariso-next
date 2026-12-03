@@ -103,6 +103,7 @@ beforeEach(async () => {
   env = {
     DATA_DIR: join(directory, 'data'),
     HOST: '127.0.0.1',
+    ARISO_TRUSTED_PROXIES: '127.0.0.1/32,::1/128',
     BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
     ARISO_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
   };

@@ -67,7 +67,7 @@ function post(
       headers: {
         origin,
         'content-type': 'application/json',
-        'x-forwarded-for': `192.0.2.${++ip}`,
+        'x-ariso-auth-ip': `192.0.2.${++ip}`,
         ...headers,
       },
       body: JSON.stringify(body),
@@ -482,7 +482,7 @@ it('atomically allows exactly one consumption after two production processes rea
 }, 20000);
 
 it.each(['consume', 'hash', 'password-write', 'session-revoke'] as const)(
-  'preserves actual partial state after %s failure and recovers with a fresh link',
+  'preserves actual partial state after %s failure and supports retry or fresh-link recovery',
   async (fault) => {
     saveSmtp();
     captureMail();
@@ -507,6 +507,7 @@ it.each(['consume', 'hash', 'password-write', 'session-revoke'] as const)(
     try {
       const failed = await reset(deliveries[0].token);
       expect(failed.status).toBe(500);
+      expect(failed.headers.getSetCookie()).toEqual([]);
       expect(await failed.text()).not.toContain(deliveries[0].token);
       expect(diagnostics.join('\n')).toContain('injected reset');
       for (const secret of [
@@ -517,22 +518,34 @@ it.each(['consume', 'hash', 'password-write', 'session-revoke'] as const)(
       ])
         expect(diagnostics.join('\n')).not.toContain(secret);
       expect(connection.db.select().from(verification).all()).toHaveLength(
-        fault === 'consume' ? 1 : 0,
+        fault === 'consume' || fault === 'hash' ? 1 : 0,
       );
-      if (fault === 'session-revoke') expect(credential()).not.toBe(previous);
-      else expect(credential()).toBe(previous);
-      expect(connection.db.select().from(session).all()).toHaveLength(2);
-      for (const value of cookies)
-        expect(await readSession(value)).not.toBeNull();
+      expect(credential()).toBe(previous);
+      expect(connection.db.select().from(session).all()).toHaveLength(
+        fault === 'password-write' ? 0 : 2,
+      );
+      for (const value of cookies) {
+        const current = await readSession(value);
+        if (fault === 'password-write') expect(current).toBeNull();
+        else expect(current).not.toBeNull();
+      }
     } finally {
       context.password.hash = hash;
       if (fault !== 'hash')
         connection.db.$client.exec('DROP TRIGGER reject_reset');
     }
-    expect((await login()).status).toBe(fault === 'session-revoke' ? 401 : 200);
-    expect((await login(nextPassword)).status).toBe(
-      fault === 'session-revoke' ? 200 : 401,
-    );
+    expect((await login()).status).toBe(200);
+    expect((await login(nextPassword)).status).toBe(401);
+    if (fault === 'consume' || fault === 'hash') {
+      const retried = await reset(deliveries[0].token);
+      expect(retried.status).toBe(200);
+      expect(await retried.json()).toEqual({ status: true });
+      expect(retried.headers.getSetCookie()).toEqual([]);
+      expect((await login(nextPassword)).status).toBe(200);
+    }
+    const replay = await reset(deliveries[0].token);
+    expect(replay.status).toBe(400);
+    expect(await replay.json()).toMatchObject({ code: 'INVALID_TOKEN' });
     await apply();
     expect(
       (await reset(deliveries[1].token, 'fresh-recovery-password')).status,
@@ -542,7 +555,7 @@ it.each(['consume', 'hash', 'password-write', 'session-revoke'] as const)(
   },
 );
 
-it('records the real CLI boundary: consumed in-flight email reset can write after CLI and revoke its later session', async () => {
+it('CLI invalidates an email reset still hashing without losing its new password or session', async () => {
   saveSmtp();
   captureMail();
   await apply();
@@ -560,7 +573,7 @@ it('records the real CLI boundary: consumed in-flight email reset can write afte
   let result: Response;
   try {
     await entered.promise;
-    expect(connection.db.select().from(verification).all()).toHaveLength(1);
+    expect(connection.db.select().from(verification).all()).toHaveLength(2);
     await resetCliPassword(
       connection.db,
       'cli-while-email-in-flight',
@@ -571,14 +584,57 @@ it('records the real CLI boundary: consumed in-flight email reset can write afte
     expect(await readSession(afterCli)).not.toBeNull();
     release.resolve();
     result = await pending;
-    expect(result.status).toBe(200);
-    expect(await readSession(afterCli)).toBeNull();
-    expect((await login(nextPassword)).status).toBe(200);
-    expect((await login('cli-while-email-in-flight')).status).toBe(401);
+    expect(result.status).toBe(400);
+    expect(await result.json()).toMatchObject({ code: 'INVALID_TOKEN' });
+    expect(result.headers.getSetCookie()).toEqual([]);
+    expect(await readSession(afterCli)).not.toBeNull();
+    expect((await login(nextPassword)).status).toBe(401);
+    expect((await login('cli-while-email-in-flight')).status).toBe(200);
   } finally {
     release.resolve();
     await pending;
     context.password.hash = hash;
+  }
+});
+
+it('records the real CLI boundary: a consumed email reset can write after CLI and revoke its later session', async () => {
+  saveSmtp();
+  captureMail();
+  await apply();
+  await apply();
+  const context = await auth.$context;
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const consume = context.internalAdapter.consumeVerificationValue;
+  context.internalAdapter.consumeVerificationValue = async (...args) => {
+    const consumed = await consume(...args);
+    entered.resolve();
+    await release.promise;
+    return consumed;
+  };
+  const pending = reset(deliveries[0].token);
+  try {
+    await entered.promise;
+    expect(connection.db.select().from(verification).all()).toHaveLength(1);
+    await resetCliPassword(
+      connection.db,
+      'cli-after-email-consumed',
+      'cli-after-email-consumed',
+    );
+    const afterCli = cookie(await login('cli-after-email-consumed'));
+    expect(await readSession(afterCli)).not.toBeNull();
+    release.resolve();
+    const result = await pending;
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ status: true });
+    expect(result.headers.getSetCookie()).toEqual([]);
+    expect(await readSession(afterCli)).toBeNull();
+    expect((await login(nextPassword)).status).toBe(200);
+    expect((await login('cli-after-email-consumed')).status).toBe(401);
+  } finally {
+    release.resolve();
+    await pending;
+    context.internalAdapter.consumeVerificationValue = consume;
   }
 });
 

@@ -386,11 +386,22 @@ it.each(['logo', 'favicon'] as const)(
   30000,
 );
 
-it('chunked 超限上传返回 413，保留当前素材并释放接收临时文件', async () => {
+it('chunked 超限上传返回 413，保留当前素材并释放接收临时文件', async ({
+  onTestFailed,
+}) => {
+  let phase = '预置已有品牌图片';
+  const child = server!.child;
+  onTestFailed(() =>
+    console.error('品牌分块上传验证失败阶段', phase, {
+      exitCode: child.exitCode,
+      signal: child.signalCode,
+    }),
+  );
   const png = await readFile(join(fixtures, 'source.png'));
   const seeded = await upload('logo', form(png));
   expect(seeded.status).toBe(200);
   const previous = await seeded.json();
+  phase = '上传超限文件并读取 413 响应';
   const boundary = 'ariso-brand-production-chunked';
   const header = Buffer.from(
     `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="large.svg"\r\nContent-Type: image/svg+xml\r\n\r\n`,
@@ -425,12 +436,14 @@ it('chunked 超限上传返回 413，保留当前素材并释放接收临时文�
     duplex: 'half',
   } as RequestInit & { duplex: 'half' });
   expect(response.status).toBe(413);
+  expect(response.headers.get('connection')).toBe('close');
   expect(await response.json()).toMatchObject({ code: 'SITE_ASSET_TOO_LARGE' });
+  phase = '复核旧图片与临时文件清理';
   expect(
     Buffer.from(await (await request(previous.url)).arrayBuffer()),
   ).toEqual(png);
   expect(await readdir(brandingDir)).toEqual([basename(previous.url)]);
-});
+}, 30000);
 
 it('替换与删除只改变所选用途，旧 URL 停止服务，重复删除成功，素材不进入图库或访问计数', async () => {
   const png = await readFile(join(fixtures, 'source.png'));

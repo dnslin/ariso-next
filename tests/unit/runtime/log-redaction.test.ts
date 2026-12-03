@@ -65,3 +65,22 @@ it('redacts percent-encoded share paths while retaining the endpoint and ordinar
     ),
   ).toBe('POST https://example.test/s/[Redacted]/unlock?page=2');
 });
+
+it.each([
+  ['/s/image/image-page-marker', '/s/image/[Redacted]'],
+  ['/s/image/image-media-marker/media', '/s/image/[Redacted]/media'],
+  ['/s/image/%69mage-encoded-marker/media', '/s/image/[Redacted]/media'],
+  ['/s/album-page-marker', '/s/[Redacted]'],
+  ['/s/album-unlock-marker/unlock', '/s/[Redacted]/unlock'],
+  ['/s/album-items-marker/items', '/s/[Redacted]/items'],
+  ['/s/album-refresh-marker/refresh', '/s/[Redacted]/refresh'],
+])(
+  'redacts the token in %s and preserves ordinary URL context',
+  (path, redacted) => {
+    expect(
+      redactUrlCredentials(
+        `GET https://example.test${path}?view=full&page=2#image`,
+      ),
+    ).toBe(`GET https://example.test${redacted}?view=full&page=2#image`);
+  },
+);

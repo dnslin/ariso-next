@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { GET, HEAD } from '../../../src/app/api/trash/[id]/preview/route.ts';
+import { GET, HEAD } from '../../../src/server/delivery/trash-http.ts';
 import { readOptionalOwner } from '../../../src/server/identity/owner.ts';
 import { getServerRuntime } from '../../../src/server/startup/server-start.ts';
 import { prepareImageDelivery } from '../../../src/server/delivery/response.ts';
@@ -20,7 +20,7 @@ vi.mock('../../../src/server/runtime/logger.ts', () => ({
   createRuntimeLogger: () => ({ error: vi.fn() }),
 }));
 
-const context = { params: Promise.resolve({ id: 'image-id' }) };
+const imageId = 'image-id';
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(getServerRuntime).mockReturnValue({
@@ -46,7 +46,7 @@ it.each([
     );
     const response = new Response(null, { status: 200 });
     vi.mocked(prepareImageDelivery).mockResolvedValue(response);
-    expect(await route(request, context)).toBe(response);
+    expect(await route(request, imageId)).toBe(response);
     expect(prepareImageDelivery).toHaveBeenCalledWith(
       request,
       'image-id',
@@ -72,7 +72,7 @@ it.each([
   async (query) => {
     const response = await GET(
       new Request(`http://localhost/api/trash/image-id/preview${query}`),
-      context,
+      imageId,
     );
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({

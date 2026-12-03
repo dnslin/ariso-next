@@ -74,7 +74,7 @@ function request(
       origin: requestOrigin,
       cookie,
       'content-type': 'application/json',
-      'x-forwarded-for': `192.0.2.${++requestIp}`,
+      'x-ariso-auth-ip': `192.0.2.${++requestIp}`,
     },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
@@ -505,7 +505,7 @@ it('missing, foreign, expired and replayed state reject callbacks before provide
   const row = connection.db
     .select()
     .from(verification)
-    .where(eq(verification.identifier, expired.state))
+    .where(eq(verification.identifier, `auth-state:${expired.state}`))
     .get()!;
   connection.db
     .update(verification)
@@ -721,12 +721,19 @@ it('simultaneous callbacks for different GitHub accounts return to account setti
     complete(second, '182'),
   ]);
   expect(results.map((response) => response.status)).toEqual([302, 302]);
-  expect(
-    results.map((response) => response.headers.get('location')).sort(),
-  ).toEqual([
-    `${origin}/settings/account?github=error&error=github_already_linked`,
-    `${origin}/settings/account?github=linked`,
-  ]);
+  const locations = results.map((response) => response.headers.get('location'));
+  const linked = `${origin}/settings/account?github=linked`;
+  const conflict = `${origin}/settings/account?github=error&error=github_already_linked`;
+  const describedConflict = new URL(conflict);
+  describedConflict.searchParams.set(
+    'error_description',
+    '已绑定 GitHub 账号，请先解绑再更换',
+  );
+  expect(locations).toContain(linked);
+  // The profile check includes a description. The database constraint returns the code alone.
+  expect([conflict, describedConflict.href]).toContain(
+    locations.find((location) => location !== linked),
+  );
   expect(['181', '182']).toContain(githubAccount()?.accountId);
   expect(connection.db.select().from(account).all()).toHaveLength(2);
   expect(

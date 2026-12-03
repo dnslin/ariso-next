@@ -257,7 +257,7 @@ S3 GET/HEAD 在 Ariso 层本应返回 302，按 HTTP 规则不在该层评估条
 | DL-17 | 本地开始后取消仍计一次；S3 统计签发不代表下载完成；聚合错误可观测                      | R-19.2-01、R-19.2-03、R-19.4-01                          |
 | DL-18 | 桌面/手机实际版本、错误、原图信息提示和 SVG 预览正确；回收管理预览独立鉴权且不放开外链 | R-13.4-02、R-14.9-01、R-18.1-01；PRD 22                  |
 
-拟增加 `src/server/delivery/` 的版本解析、链接/文件名、响应准备及传输函数；入口为 `src/app/i/[imageId]/route.ts`。沿用 TypeScript 严格类型、Zod 输入边界、Pino 错误上下文；状态规则不在各页面复制。示例：
+公开图片入口为 `/i/{imageId}`。Next.js 将请求交给 `src/pages/api/media-response.ts`，由 `src/server/delivery/` 按原始 URL 选择版本、校验权限并准备文件流。文件响应由 Node 写出，以保留实际文件大小对应的 `Content-Length`。沿用 TypeScript 严格类型、Zod 输入校验和 Pino 错误日志。
 
 ```ts
 const selectedVersion = undefined; // 默认链接随站点设置变化，不固定当前解析结果。

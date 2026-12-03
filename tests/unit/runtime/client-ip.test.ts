@@ -96,6 +96,7 @@ describe('media request client address', () => {
       headers: {
         'x-ariso-client-ip': '203.0.113.7',
         'x-ariso-client-ip-error': 'not-configured',
+        'x-ariso-auth-ip': '203.0.113.8',
         'x-forwarded-for': '198.51.100.5',
       },
       socket: { remoteAddress: '::ffff:192.0.2.4' },
@@ -107,11 +108,15 @@ describe('media request client address', () => {
     expect(readClientIp(web)).toBe('192.0.2.4');
     expect(clientIpStatus(web)).toEqual({ ready: true, message: null });
     expect(request.headers['x-ariso-client-ip-error']).toBeUndefined();
+    expect(request.headers['x-ariso-auth-ip']).toBe('192.0.2.4');
   });
 
   it('clears forged identities when deployment is not configured', () => {
     const request = {
-      headers: { 'x-ariso-client-ip': '203.0.113.7' },
+      headers: {
+        'x-ariso-client-ip': '203.0.113.7',
+        'x-ariso-auth-ip': '203.0.113.8',
+      },
       socket: { remoteAddress: '127.0.0.1' },
     } as unknown as IncomingMessage;
     stampClientIp(request, createClientIpResolver(undefined));
@@ -121,7 +126,23 @@ describe('media request client address', () => {
     expect(readClientIp(web)).toBeNull();
     expect(clientIpStatus(web).ready).toBe(false);
     expect(clientIpStatus(web).message).toContain('ARISO_TRUSTED_PROXIES');
+    expect(request.headers['x-ariso-auth-ip']).toBe('127.0.0.1');
   });
+
+  it.each([undefined, 'invalid'])(
+    'leaves authentication without an address when the socket is unavailable (%s)',
+    (remoteAddress) => {
+      const request = {
+        headers: { 'x-ariso-auth-ip': '203.0.113.8' },
+        socket: { remoteAddress },
+      } as unknown as IncomingMessage;
+      stampClientIp(request, createClientIpResolver('none'));
+      expect(request.headers['x-ariso-auth-ip']).toBeUndefined();
+      expect(request.headers['x-ariso-client-ip-error']).toBe(
+        'peer-unavailable',
+      );
+    },
+  );
 
   it('reports an unavailable adapter or socket without inventing an address', () => {
     expect(readClientIp(new Request('http://localhost'))).toBeNull();

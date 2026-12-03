@@ -223,6 +223,7 @@ function createAuth(runtime: Runtime, origin: string) {
     ],
     rateLimit: { enabled: true, storage: 'memory' },
     advanced: {
+      ipAddress: { ipAddressHeaders: ['x-ariso-auth-ip'] },
       // 插件先读取全部 Key 再分页；SQLite LIMIT -1 避免默认 100 行截断。
       database: { defaultFindManyLimit: -1 },
       cookiePrefix: 'ariso',
@@ -431,8 +432,8 @@ export async function handleAuthRequest(request: Request) {
   }
   let response: Response;
   try {
-    // The library consumes the reset token before hashing. Own the whole request,
-    // so accepted resets finish before snapshotting and paused resets retain it.
+    // Own the whole reset request so accepted resets finish before snapshotting
+    // and paused resets retain their token.
     response = await (pathname === '/api/auth/reset-password'
       ? runtime.contentMutations.run('identity.password.reset', () =>
           auth.handler(request),
