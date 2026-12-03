@@ -1,7 +1,6 @@
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { hashPassword } from 'better-auth/crypto';
 import { openFixture } from './fixture.ts';
 import {
   createResetFixtureAuth,
@@ -15,7 +14,7 @@ type ResetProcessInput = {
   token: string;
   newPassword: string;
   pauseBeforeConsume?: boolean;
-  pauseBeforeHash?: boolean;
+  pauseAfterConsume?: boolean;
 };
 type ResetProcessResult = { status: number; body: unknown; cookies: string[] };
 
@@ -65,7 +64,7 @@ export async function launchResetProcess(input: ResetProcessInput) {
     result: result.promise,
     start: () => child.send({ type: 'start' }),
     resumeConsume: () => child.send({ type: 'resume-consume' }),
-    resumeHash: () => child.send({ type: 'resume-hash' }),
+    resumeAfterConsume: () => child.send({ type: 'resume-after-consume' }),
     async stop() {
       if (child.exitCode === null && child.signalCode === null)
         child.kill('SIGTERM');
@@ -78,13 +77,13 @@ async function resetProcess() {
   const configured = Promise.withResolvers<ResetProcessInput>();
   const start = Promise.withResolvers<void>();
   const resumeConsume = Promise.withResolvers<void>();
-  const resumeHash = Promise.withResolvers<void>();
+  const resumeAfterConsume = Promise.withResolvers<void>();
   process.on('message', (message) => {
     const event = message as { type: string; input?: ResetProcessInput };
     if (event.type === 'configure') configured.resolve(event.input!);
     if (event.type === 'start') start.resolve();
     if (event.type === 'resume-consume') resumeConsume.resolve();
-    if (event.type === 'resume-hash') resumeHash.resolve();
+    if (event.type === 'resume-after-consume') resumeAfterConsume.resolve();
   });
   const input = await configured.promise;
   const connection = openFixture(input.database);
@@ -95,13 +94,6 @@ async function resetProcess() {
       input.secret,
       {
         sendResetPassword: async () => {},
-        password: {
-          async hash(password) {
-            process.send?.({ type: 'consumed' });
-            if (input.pauseBeforeHash) await resumeHash.promise;
-            return hashPassword(password);
-          },
-        },
         databaseHooks: {
           verification: {
             delete: {
@@ -114,7 +106,16 @@ async function resetProcess() {
         },
       },
     );
-    await auth.$context;
+    const context = await auth.$context;
+    const consume = context.internalAdapter.consumeVerificationValue;
+    context.internalAdapter.consumeVerificationValue = async (...args) => {
+      const consumed = await consume(...args);
+      if (consumed) {
+        process.send?.({ type: 'consumed' });
+        if (input.pauseAfterConsume) await resumeAfterConsume.promise;
+      }
+      return consumed;
+    };
     process.send?.({ type: 'ready' });
     await start.promise;
     const response = await auth.handler(

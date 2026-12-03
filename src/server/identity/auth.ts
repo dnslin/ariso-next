@@ -432,8 +432,8 @@ export async function handleAuthRequest(request: Request) {
   }
   let response: Response;
   try {
-    // The library consumes the reset token before hashing. Own the whole request,
-    // so accepted resets finish before snapshotting and paused resets retain it.
+    // Own the whole reset request so accepted resets finish before snapshotting
+    // and paused resets retain their token.
     response = await (pathname === '/api/auth/reset-password'
       ? runtime.contentMutations.run('identity.password.reset', () =>
           auth.handler(request),
