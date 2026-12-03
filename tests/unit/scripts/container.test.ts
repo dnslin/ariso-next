@@ -1,10 +1,66 @@
 import { createServer } from 'node:net';
-import { describe, expect, it } from 'vitest';
+import { setTimeout as delay } from 'node:timers/promises';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   assertPortClosed,
   containerEnvironment,
+  loginAfterRateLimit,
   parseRecords,
 } from '../../../scripts/verify-container.mjs';
+
+vi.mock('node:timers/promises', async (importOriginal) => {
+  const timers = await importOriginal<typeof import('node:timers/promises')>();
+  return { ...timers, setTimeout: vi.fn(timers.setTimeout) };
+});
+
+afterEach(() => vi.mocked(delay).mockReset());
+
+describe('container login client', () => {
+  it('returns an unthrottled login response without retrying', async () => {
+    const response = new Response(null, { status: 200 });
+    const login = vi.fn().mockResolvedValue(response);
+    expect(await loginAfterRateLimit(login)).toBe(response);
+    expect(login).toHaveBeenCalledTimes(1);
+    expect(delay).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 429])(
+    'waits once, then preserves the exact %s response',
+    async (status) => {
+      let resume!: () => void;
+      vi.mocked(delay).mockReturnValueOnce(
+        new Promise<void>((resolve) => (resume = resolve)),
+      );
+      const throttled = new Response(null, {
+        status: 429,
+        headers: { 'x-retry-after': '2' },
+      });
+      const response = new Response(null, { status });
+      const login = vi
+        .fn()
+        .mockResolvedValueOnce(throttled)
+        .mockResolvedValue(response);
+      const pending = loginAfterRateLimit(login);
+      await Promise.resolve();
+      expect(delay).toHaveBeenCalledWith(2000, undefined, {
+        signal: undefined,
+      });
+      expect(login).toHaveBeenCalledTimes(1);
+      resume();
+      expect(await pending).toBe(response);
+      expect(login).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('fails instead of retrying a 429 without a valid window', async () => {
+    const login = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 429 }));
+    await expect(loginAfterRateLimit(login)).rejects.toThrow('x-retry-after');
+    expect(login).toHaveBeenCalledTimes(1);
+    expect(delay).not.toHaveBeenCalled();
+  });
+});
 
 describe('container verification assertions', () => {
   const record = {

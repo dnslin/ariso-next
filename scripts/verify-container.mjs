@@ -52,6 +52,19 @@ export function containerEnvironment(environment) {
   return isolated;
 }
 
+export async function loginAfterRateLimit(login, signal) {
+  const response = await login();
+  if (response.status !== 429) return response;
+  const retryAfter = Number(response.headers.get('x-retry-after'));
+  assert.ok(
+    Number.isFinite(retryAfter) && retryAfter > 0,
+    'login 429 must provide a positive x-retry-after',
+  );
+  // Functional checks share the real Docker socket source and its login quota.
+  await delay(retryAfter * 1000, undefined, { signal });
+  return login();
+}
+
 export async function assertPersistedImage(origin, cookie, imageId, bytes) {
   const library = await fetch(`${origin}/api/images`, {
     headers: { cookie },
@@ -450,14 +463,11 @@ async function main() {
       email: 'container-owner@example.test',
       password: randomBytes(24).toString('base64url'),
     };
-    let requestIp = 0;
     const post = (path, body, headers = {}) =>
       fetch(`${origin}${path}`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          // Independent verification requests must not share the login rate bucket.
-          'x-forwarded-for': `192.0.2.${++requestIp}`,
           origin,
           ...headers,
         },
@@ -465,10 +475,15 @@ async function main() {
         redirect: 'manual',
         signal: AbortSignal.timeout(15000),
       });
+    const login = () =>
+      loginAfterRateLimit(
+        () => post('/api/auth/sign-in/email', credentials),
+        abort.signal,
+      );
     async function loginAndLogout(verify) {
-      const login = await post('/api/auth/sign-in/email', credentials);
-      assert.equal(login.status, 200);
-      const cookie = login.headers
+      const response = await login();
+      assert.equal(response.status, 200);
+      const cookie = response.headers
         .getSetCookie()
         .map((value) => value.split(';')[0])
         .join('; ');
@@ -646,7 +661,7 @@ async function main() {
     check('production login and logout revoke the cookie before restart');
     const recoveryCookies = [];
     for (let index = 0; index < 2; index++) {
-      const response = await post('/api/auth/sign-in/email', credentials);
+      const response = await login();
       assert.equal(response.status, 200);
       recoveryCookies.push(
         response.headers
@@ -690,10 +705,7 @@ async function main() {
       assert.equal(response.status, 200);
       assert.equal(await response.json(), null);
     }
-    assert.equal(
-      (await post('/api/auth/sign-in/email', credentials)).status,
-      401,
-    );
+    assert.equal((await login()).status, 401);
     credentials.password = recoveryPassword;
     await loginAndLogout();
     report.identity.cliRecovery = {
